@@ -1,46 +1,35 @@
 # Payment Service
+## Возможности
 
-Small payment invoice service built with Node.js, Express, MongoDB, Mongoose and Redis.
+* Создание счёта на оплату с расчётом комиссии
+* Хранение денежных сумм в минимальных единицах валюты, чтобы избежать ошибок с floating point
+* Приём webhook от платёжной системы
+* Проверка HMAC-SHA256 подписи webhook
+* Проверка актуальности timestamp
+* Защита от повторной отправки webhook через Redis nonce
+* Идемпотентное зачисление средств при статусе `paid`
+* Получение текущего статуса счёта
+* Автоматические тесты
 
-## Features
+## Требования
 
-* Create invoice with fee calculation
-* Store amounts in minor currency units to avoid floating point issues
-* Receive payment webhook with HMAC-SHA256 signature verification
-* Validate webhook timestamp
-* Prevent replay attacks using Redis nonce storage
-* Idempotent merchant crediting for paid invoices
-* Get invoice status by ID
-* Basic automated tests
-
-## Tech Stack
-
-* Node.js
-* Express
-* TypeScript
-* MongoDB
-* Mongoose
-* Redis
-* Jest
-* Supertest
-
-## Requirements
+Для запуска проекта необходимы:
 
 * Node.js
-* MongoDB running locally on port `27017`
-* Redis-compatible server running locally on port `6379`
+* MongoDB, запущенный локально на порту `27017`
+* Redis-совместимый сервер, запущенный локально на порту `6379`
 
-For Windows, Memurai Developer can be used as a Redis-compatible server.
+Для Windows можно использовать Memurai Developer как Redis-совместимый сервер.
 
-## Installation
+## Установка
 
 ```bash
 npm install
 ```
 
-## Environment Variables
+## Переменные окружения
 
-Create `.env` file based on `.env.example`:
+Создайте файл `.env` на основе `.env.example`:
 
 ```env
 PORT=3000
@@ -49,19 +38,19 @@ REDIS_URL=redis://127.0.0.1:6379
 WEBHOOK_TIME_TOLERANCE_SECONDS=300
 ```
 
-## Run Development Server
+## Запуск проекта в режиме разработки
 
 ```bash
 npm run dev
 ```
 
-Health check:
+Проверка работоспособности сервиса:
 
-```bash
+```http
 GET /health
 ```
 
-Expected response:
+Ожидаемый ответ:
 
 ```json
 {
@@ -69,33 +58,35 @@ Expected response:
 }
 ```
 
-## Seed Test Merchant
+## Создание тестового мерчанта
+
+Для ручной проверки API можно создать тестового мерчанта:
 
 ```bash
 npm run seed:merchant
 ```
 
-The command creates or updates a test merchant and prints `merchantId`.
+Команда создаст или обновит тестового мерчанта и выведет его `merchantId`.
 
-Default test merchant settings:
+Настройки тестового мерчанта по умолчанию:
 
 ```txt
 feeBps = 250
 webhookSecret = test_webhook_secret
 ```
 
-`250` basis points means `2.5%`.
+`250` basis points означает комиссию `2.5%`.
 
 ## API
 
-### Create Invoice
+### Создание счёта
 
 ```http
 POST /invoice
 Content-Type: application/json
 ```
 
-Request body:
+Тело запроса:
 
 ```json
 {
@@ -105,7 +96,7 @@ Request body:
 }
 ```
 
-Response example:
+Пример ответа:
 
 ```json
 {
@@ -124,13 +115,13 @@ Response example:
 }
 ```
 
-### Get Invoice
+### Получение счёта
 
 ```http
 GET /invoice/:id
 ```
 
-Response example:
+Пример ответа:
 
 ```json
 {
@@ -149,7 +140,7 @@ Response example:
 }
 ```
 
-### Payment Webhook
+### Webhook оплаты
 
 ```http
 POST /webhook
@@ -159,7 +150,7 @@ X-Timestamp: CURRENT_UNIX_TIMESTAMP_IN_MILLISECONDS
 X-Nonce: UNIQUE_NONCE
 ```
 
-Request body:
+Тело запроса:
 
 ```json
 {
@@ -168,14 +159,14 @@ Request body:
 }
 ```
 
-Supported statuses:
+Поддерживаемые статусы:
 
 ```txt
 paid
 failed
 ```
 
-Response example:
+Пример ответа при успешной оплате:
 
 ```json
 {
@@ -186,35 +177,58 @@ Response example:
 }
 ```
 
-Repeated `paid` webhook for the same invoice does not create duplicate balance operations.
+Повторная отправка webhook со статусом `paid` для одного и того же счёта не создаёт повторное зачисление.
 
-## Tests
+## Подпись webhook
 
-Run tests:
+Подпись рассчитывается с помощью HMAC-SHA256 от сырого тела запроса.
+
+Используемый секрет берётся из настроек мерчанта:
+
+```txt
+webhookSecret = test_webhook_secret
+```
+
+Пример тела webhook:
+
+```json
+{
+  "invoiceId": "INVOICE_ID",
+  "status": "paid"
+}
+```
+
+Важно: подпись считается именно от raw body, а не от уже распарсенного JSON.
+
+## Тесты
+
+Запуск тестов:
 
 ```bash
 npm test
 ```
 
-Test coverage includes:
+Тесты проверяют:
 
-* Fee calculation
-* HMAC-SHA256 signature verification
-* Webhook idempotency
+* расчёт комиссии
+* проверку HMAC-SHA256 подписи
+* отклонение webhook с неверной подписью
+* идемпотентность webhook при повторной доставке
 
-## Build
+## Сборка проекта
 
 ```bash
 npm run build
 ```
 
-## Assumptions
+## Принятые допущения
 
-* Amount is accepted as a string or number, but is stored internally in minor currency units.
-* Fee percent is stored as basis points.
-* `250` basis points means `2.5%`.
-* Webhook signature is calculated using HMAC-SHA256 over the raw request body.
-* Webhook timestamp tolerance is 5 minutes by default.
-* Redis stores webhook nonces with TTL to prevent replay attacks.
-* Merchant crediting is protected by idempotent invoice status update and unique balance operation index.
-* Real payment provider integration is out of scope and replaced with test webhook requests.
+* Сумма принимается как строка или число, но внутри системы хранится в минимальных единицах валюты.
+* Например, `100.00` хранится как `10000`.
+* Комиссия мерчанта хранится в basis points.
+* `250` basis points означает `2.5%`.
+* Подпись webhook рассчитывается через HMAC-SHA256 от raw body.
+* Допустимое отклонение `X-Timestamp` по умолчанию составляет 5 минут.
+* `X-Nonce` хранится в Redis с TTL для защиты от replay attack.
+* Зачисление средств защищено идемпотентным обновлением invoice и уникальным индексом на balance operation.
+* Реальная интеграция с платёжной системой не реализована, так как она не требуется по условию задания.
